@@ -1,0 +1,73 @@
+name: Verify native Vloodx tap
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  clean-install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: ubuntu-24.04
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify runner and tap exact checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          if test -x /home/linuxbrew/.linuxbrew/bin/brew; then
+            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+            printf '%s\n' /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
+          fi
+          brew --version
+          brew tap enzovezzaro/vloodx "file://$GITHUB_WORKSPACE"
+          cmp Formula/vloodx.rb "$(brew --repository enzovezzaro/vloodx)/Formula/vloodx.rb"
+      - name: Install and exercise actual product
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install enzovezzaro/vloodx/vloodx
+          brew test enzovezzaro/vloodx/vloodx
+          P="$(brew --prefix enzovezzaro/vloodx/vloodx)"
+          cat > "$RUNNER_TEMP/consumer.c" <<'C'
+          #include "vloodx-sdk.h"
+          #include <assert.h>
+          #include <stdint.h>
+          int main(void) {
+            uint64_t world=vloodx_world_create(8,8,8);
+            assert(world);
+            assert(vloodx_world_put(world,2,2,1,2)==1);
+            assert(vloodx_world_id(world,2,2,1)!=0);
+            assert(vloodx_world_destroy(world)==1);
+            return 0;
+          }
+          C
+          cc -I"$P/include" "$RUNNER_TEMP/consumer.c" -L"$P/lib" -Wl,-rpath,"$P/lib" -lvloodx -o "$RUNNER_TEMP/consumer"
+          "$RUNNER_TEMP/consumer"
+          vloodx doctor
+      - name: Uninstall without user configuration changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew uninstall enzovezzaro/vloodx/vloodx
+          ! brew list --versions enzovezzaro/vloodx/vloodx
+          brew untap enzovezzaro/vloodx
