@@ -8,6 +8,8 @@ After validation, Apple Silicon macOS and x86_64 Linux:
 
 ```bash
 brew tap enzovezzaro/vloodx
+# Review the formula and trust only this package if you choose to install it.
+brew trust --formula enzovezzaro/vloodx/vloodx
 brew install enzovezzaro/vloodx/vloodx
 vloodx doctor
 vloodx-agent config
